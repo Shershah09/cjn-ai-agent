@@ -53,10 +53,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="CJN Multi-Agent AI API", version="1.0.0", lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    
-    ALLOWED_ORIGINS = [
+ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv("ALLOWED_ORIGINS", "*").split(",")
     if origin.strip()
@@ -65,10 +62,6 @@ app.add_middleware(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -111,66 +104,62 @@ async def health_check():
     return {"status": "ok", "service": "cjn-ai-agent"}
 
 
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(check_rate_limit)])
+async def chat_endpoint(payload: ChatRequest):
+    if workflow.agent_graph is None:
+        raise HTTPException(status_code=503, detail="Agent workflow is still initializing.")
+
+    async with _thread_locks[payload.thread_id]:
+        config = {"configurable": {"thread_id": payload.thread_id}}
+        input_state = {
+            "messages": [("user", payload.message)],
+        }
+        if payload.initial_role_hint in {"candidate", "employer", "college_tpo"}:
+            input_state["detected_role"] = payload.initial_role_hint
+
+        result = await workflow.agent_graph.ainvoke(input_state, config=config)
+
+    messages = result.get("messages", [])
+    ai_reply = ""
+    for msg in reversed(messages):
+        if getattr(msg, "type", None) == "ai" and msg.content:
+            ai_reply = msg.content
+            break
+
+    return ChatResponse(
+        thread_id=payload.thread_id,
+        detected_role=result.get("detected_role", "unknown"),
+        reply=ai_reply or "I'm sorry, I couldn't generate a response right now. Please try again.",
+    )
+
+
 @app.get("/api/leads", dependencies=[Depends(verify_admin)])
-async def list_b2b_leads(org_type: Optional[str] = None):
+async def list_leads():
     async with AsyncSessionLocal() as session:
         stmt = select(B2BLead).order_by(B2BLead.created_at.desc())
-        if org_type:
-            stmt = stmt.where(B2BLead.org_type == org_type)
-        result = await session.execute(stmt)
-        leads = result.scalars().all()
+        rows = (await session.execute(stmt)).scalars().all()
         return [
             {
                 "id": str(lead.id),
-                "org_type": lead.org_type,
-                "org_name": lead.org_name,
-                "contact_person": lead.contact_person,
-                "contact_phone": lead.contact_phone,
-                "contact_email": lead.contact_email,
-                "target_roles_or_streams": lead.target_roles_or_streams,
-                "estimated_headcount": lead.estimated_headcount,
+                "lead_type": lead.lead_type,
+                "contact_name": lead.contact_name,
+                "organization_name": lead.organization_name,
+                "email": lead.email,
+                "phone": lead.phone,
+                "requirements_summary": lead.requirements_summary,
                 "status": lead.status,
                 "created_at": lead.created_at.isoformat() if lead.created_at else None,
             }
-            for lead in leads
+            for lead in rows
         ]
 
 
-@app.patch("/api/leads/{lead_id}/status", dependencies=[Depends(verify_admin)])
-async def update_lead_status(lead_id: UUID, payload: LeadStatusUpdate):
+@app.patch("/api/leads/{lead_id}", dependencies=[Depends(verify_admin)])
+async def update_lead_status(lead_id: UUID, body: LeadStatusUpdate):
     async with AsyncSessionLocal() as session:
-        result = await session.execute(select(B2BLead).where(B2BLead.id == lead_id))
-        lead = result.scalar_one_or_none()
+        lead = await session.get(B2BLead, lead_id)
         if not lead:
             raise HTTPException(status_code=404, detail="Lead not found")
-        lead.status = payload.status
+        lead.status = body.status
         await session.commit()
         return {"id": str(lead.id), "status": lead.status}
-
-
-@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(check_rate_limit)])
-async def chat_endpoint(req: ChatRequest):
-    lock = _thread_locks[req.thread_id]
-    async with lock:
-        config = {"configurable": {"thread_id": req.thread_id}}
-        input_state = {"messages": [("user", req.message)]}
-        if req.initial_role_hint:
-            input_state["user_role"] = req.initial_role_hint
-
-        result = await workflow.cjn_agent.ainvoke(input_state, config=config)
-        raw_content = result["messages"][-1].content
-
-        if isinstance(raw_content, list):
-            final_msg = "\n".join(
-                block.get("text", "") if isinstance(block, dict) else str(block)
-                for block in raw_content
-                if not isinstance(block, dict) or block.get("type") == "text"
-            ).strip()
-        else:
-            final_msg = str(raw_content)
-
-        return ChatResponse(
-            thread_id=req.thread_id,
-            detected_role=result.get("user_role", "visitor"),
-            reply=final_msg,
-        )
