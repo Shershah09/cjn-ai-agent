@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: cjn_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cjn_user
+      POSTGRES_PASSWORD: cjn_password
+      POSTGRES_DB: cjn_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cjn_user -d cjn_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    container_name: cjn_backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://cjn_user:cjn_password@postgres:5432/cjn_db
+      SYNC_DATABASE_URL: postgresql://cjn_user:cjn_password@postgres:5432/cjn_db
+      ADMIN_API_KEY: cjn-admin-2026
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./frontend:/frontend
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

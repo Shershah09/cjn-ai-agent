@@ -1,0 +1,12 @@
+fastapi>=0.115.6
+uvicorn[standard]>=0.34.0
+pydantic>=2.10.4
+pydantic-settings>=2.7.1
+sqlalchemy[asyncio]>=2.0.36
+asyncpg>=0.30.0
+pgvector>=0.3.6
+psycopg[binary,pool]>=3.3.0
+langgraph>=1.2.24
+langgraph-checkpoint-postgres>=3.0.0
+langchain-core>=1.0.0
+langchain-google-genai>=4.0.0

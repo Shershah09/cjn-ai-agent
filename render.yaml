@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: cjn-ai-agent
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ADMIN_API_KEY
+        generateValue: true
+      - key: ALLOWED_ORIGINS
+        value: "*"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cjn-postgres
+          property: connectionString
+      - key: SYNC_DATABASE_URL
+        fromDatabase:
+          name: cjn-postgres
+          property: connectionString
+
+databases:
+  - name: cjn-postgres
+    plan: basic-256mb
+    databaseName: cjn_db
+    user: cjn_user
