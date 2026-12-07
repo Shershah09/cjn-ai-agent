@@ -2,7 +2,9 @@
   if (document.getElementById("cjn-w-launcher")) return;
 
   const scriptTag = document.currentScript;
-  const API_BASE = (scriptTag && scriptTag.dataset.apiUrl) || "http://127.0.0.1:8000";
+  const scriptOrigin =
+    scriptTag && scriptTag.src ? new URL(scriptTag.src).origin : window.location.origin;
+  const API_BASE = (scriptTag && scriptTag.dataset.apiUrl) || scriptOrigin;
   const CHAT_URL = `${API_BASE}/chat`;
 
   let threadId = localStorage.getItem("cjn_thread_id") || "web-" + crypto.randomUUID();
@@ -62,166 +64,183 @@
       line-height: 1.5; word-wrap: break-word;
     }
     .cjn-w-msg.bot {
-      align-self: flex-start; background: #fff; border: 1px solid #e2e8f0;
-      color: #1e293b; border-bottom-left-radius: 4px;
+      align-self: flex-start; background: #ffffff; color: #1e293b;
+      border: 1px solid #e2e8f0; border-bottom-left-radius: 4px;
     }
     .cjn-w-msg.user {
-      align-self: flex-end; background: #2563eb; color: #fff; border-bottom-right-radius: 4px;
+      align-self: flex-end; background: #2563eb; color: #ffffff;
+      border-bottom-right-radius: 4px;
     }
-    .cjn-w-msg.bot a { color: #2563eb; font-weight: 600; text-decoration: underline; }
-    .cjn-w-msg.bot code {
-      background: #f1f5f9; padding: 1px 5px; border-radius: 4px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #0f172a;
+    .cjn-w-msg.error {
+      align-self: flex-start; background: #fef2f2; color: #991b1b;
+      border: 1px solid #fecaca;
     }
-    .cjn-w-msg.bot h4 { font-size: 14px; font-weight: 700; margin: 6px 0 4px; color: #0f172a; }
-    .cjn-w-badge {
-      display: inline-block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
-      background: #e2e8f0; color: #475569; padding: 2px 6px; border-radius: 4px;
-      margin-bottom: 4px; font-weight: 600;
+    .cjn-w-typing {
+      align-self: flex-start; font-size: 12px; color: #64748b; padding: 4px 8px;
     }
-    .cjn-w-form { display: flex; padding: 10px; background: #fff; border-top: 1px solid #e2e8f0; gap: 8px; }
+    .cjn-w-form {
+      display: flex; gap: 8px; padding: 10px 12px; background: #ffffff;
+      border-top: 1px solid #e2e8f0;
+    }
     #cjn-w-input {
       flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 12px;
-      font-size: 14px; outline: none;
+      font-size: 14px; outline: none; font-family: inherit;
     }
     #cjn-w-input:focus { border-color: #2563eb; }
     #cjn-w-send {
       background: #2563eb; color: #fff; border: none; border-radius: 8px;
-      padding: 0 16px; font-weight: 600; font-size: 14px; cursor: pointer;
+      padding: 0 16px; font-size: 14px; font-weight: 600; cursor: pointer;
     }
-    #cjn-w-send:disabled { opacity: 0.55; cursor: not-allowed; }
+    #cjn-w-send:disabled { opacity: 0.6; cursor: not-allowed; }
   `;
   document.head.appendChild(style);
 
-  const container = document.createElement("div");
-  container.innerHTML = `
-    <button id="cjn-w-launcher" aria-label="Open CJN Chat Assistant">💬 Ask CJN Assistant</button>
-    <div id="cjn-w-window" role="dialog" aria-label="CJN AI Assistant">
-      <div class="cjn-w-header">
-        <div>
-          <div class="cjn-w-title">CJN AI Assistant</div>
-          <div class="cjn-w-sub">Live Jobs • Employer Slots • Campus Drives</div>
-        </div>
-        <div class="cjn-w-actions">
-          <button class="cjn-w-hbtn" id="cjn-w-reset" title="Start new conversation">New</button>
-          <button class="cjn-w-hbtn" id="cjn-w-close" title="Close chat">✕</button>
-        </div>
+  const WELCOME_HTML =
+    "Namaste! Welcome to <strong>Continuous Job Network (CJN)</strong>. Select your role above or ask me about live openings, Video JD ad slots, or campus placement drives.";
+
+  const launcher = document.createElement("button");
+  launcher.id = "cjn-w-launcher";
+  launcher.innerHTML = `<span>💬</span><span>Ask CJN Assistant</span>`;
+
+  const win = document.createElement("div");
+  win.id = "cjn-w-window";
+  win.innerHTML = `
+    <div class="cjn-w-header">
+      <div>
+        <div class="cjn-w-title">CJN AI Assistant</div>
+        <div class="cjn-w-sub">Live Jobs • Employer Slots • Campus Drives</div>
       </div>
-      <div class="cjn-w-roles">
-        <button class="cjn-w-pill" data-role="candidate" data-prompt="Show me fresher IT jobs in Pune">🎓 Job Seeker</button>
-        <button class="cjn-w-pill" data-role="employer" data-prompt="What are your Video JD pricing plans?">🏢 Employer</button>
-        <button class="cjn-w-pill" data-role="college_tpo" data-prompt="How do we schedule a campus placement drive?">🏫 College TPO</button>
+      <div class="cjn-w-actions">
+        <button class="cjn-w-hbtn" id="cjn-w-reset" title="Start new conversation">New</button>
+        <button class="cjn-w-hbtn" id="cjn-w-close" title="Close">✕</button>
       </div>
-      <div id="cjn-w-messages"></div>
-      <form class="cjn-w-form" id="cjn-w-form">
-        <input type="text" id="cjn-w-input" placeholder="Ask about jobs, pricing, or campus drives..." autocomplete="off" required />
-        <button type="submit" id="cjn-w-send">Send</button>
-      </form>
     </div>
+    <div class="cjn-w-roles">
+      <button class="cjn-w-pill" data-role="candidate">🎓 Job Seeker</button>
+      <button class="cjn-w-pill" data-role="employer">🏢 Employer</button>
+      <button class="cjn-w-pill" data-role="college_tpo">🏫 College TPO</button>
+    </div>
+    <div id="cjn-w-messages">
+      <div class="cjn-w-msg bot">${WELCOME_HTML}</div>
+    </div>
+    <form class="cjn-w-form" id="cjn-w-form">
+      <input id="cjn-w-input" type="text" placeholder="Ask about jobs, pricing, or campus drives." autocomplete="off" />
+      <button id="cjn-w-send" type="submit">Send</button>
+    </form>
   `;
-  document.body.appendChild(container);
 
-  const launcher = document.getElementById("cjn-w-launcher");
-  const win = document.getElementById("cjn-w-window");
-  const msgs = document.getElementById("cjn-w-messages");
-  const form = document.getElementById("cjn-w-form");
-  const input = document.getElementById("cjn-w-input");
+  document.body.appendChild(launcher);
+  document.body.appendChild(win);
+
+  const messagesEl = document.getElementById("cjn-w-messages");
+  const formEl = document.getElementById("cjn-w-form");
+  const inputEl = document.getElementById("cjn-w-input");
   const sendBtn = document.getElementById("cjn-w-send");
-  const rolePills = document.querySelectorAll(".cjn-w-pill");
+  const rolePills = win.querySelectorAll(".cjn-w-pill");
 
-  function fmt(text) {
-    return text
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      .replace(/^###\s+(.*)$/gm, "<h4>$1</h4>")
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+  function formatReply(text) {
+    const escaped = text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    return escaped
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/\n/g, "<br>");
   }
 
-  function addMsg(sender, text, badge = null) {
+  function appendMessage(text, type) {
     const div = document.createElement("div");
-    div.className = `cjn-w-msg ${sender}`;
-    let html = sender === "bot" && badge ? `<div class="cjn-w-badge">${badge.replace("_", " ")}</div><br>` : "";
-    html += sender === "bot" ? fmt(text) : text.replace(/</g, "&lt;");
-    div.innerHTML = html;
-    msgs.appendChild(div);
-    msgs.scrollTop = msgs.scrollHeight;
+    div.className = `cjn-w-msg ${type}`;
+    if (type === "bot") {
+      div.innerHTML = formatReply(text);
+    } else if (type === "error") {
+      div.textContent = `⚠️ ${text}`;
+    } else {
+      div.textContent = text;
+    }
+    messagesEl.appendChild(div);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
     return div;
   }
 
-  function setBusy(busy) {
-    isSending = busy;
-    input.disabled = busy;
-    sendBtn.disabled = busy;
-    rolePills.forEach((p) => { p.disabled = busy; });
-  }
-
-  function greet() {
-    msgs.innerHTML = "";
-    addMsg("bot", "Namaste! Welcome to **Continuous Job Network (CJN)**. Select your role above or ask me about live openings, Video JD ad slots, or campus placement drives.");
-  }
-
-  launcher.onclick = () => {
+  launcher.addEventListener("click", () => {
     win.classList.toggle("open");
-    if (win.classList.contains("open")) input.focus();
-  };
-  document.getElementById("cjn-w-close").onclick = () => win.classList.remove("open");
-  document.getElementById("cjn-w-reset").onclick = () => {
-    if (isSending) return;
+    if (win.classList.contains("open")) inputEl.focus();
+  });
+
+  document.getElementById("cjn-w-close").addEventListener("click", () => {
+    win.classList.remove("open");
+  });
+
+  document.getElementById("cjn-w-reset").addEventListener("click", () => {
     threadId = "web-" + crypto.randomUUID();
     localStorage.setItem("cjn_thread_id", threadId);
     selectedRoleHint = null;
     rolePills.forEach((p) => p.classList.remove("active"));
-    greet();
-  };
+    messagesEl.innerHTML = `<div class="cjn-w-msg bot">${WELCOME_HTML}</div>`;
+  });
 
   rolePills.forEach((pill) => {
-    pill.onclick = () => {
-      if (isSending) return;
+    pill.addEventListener("click", () => {
       rolePills.forEach((p) => p.classList.remove("active"));
       pill.classList.add("active");
       selectedRoleHint = pill.dataset.role;
-      send(pill.dataset.prompt);
-    };
+      inputEl.focus();
+    });
   });
 
-  async function send(text) {
-    if (!text.trim() || isSending) return;
-    addMsg("user", text);
-    input.value = "";
-    setBusy(true);
-    const typing = addMsg("bot", "Thinking...");
+  formEl.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const message = inputEl.value.trim();
+    if (!message || isSending) return;
+
+    isSending = true;
+    inputEl.value = "";
+    inputEl.disabled = true;
+    sendBtn.disabled = true;
+
+    appendMessage(message, "user");
+
+    const typingEl = document.createElement("div");
+    typingEl.className = "cjn-w-typing";
+    typingEl.textContent = "CJN Assistant is typing...";
+    messagesEl.appendChild(typingEl);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+
     try {
       const res = await fetch(CHAT_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           thread_id: threadId,
-          message: text,
+          message,
           initial_role_hint: selectedRoleHint,
         }),
       });
-      if (!res.ok) {
-        const errDetail = await res.text();
-        throw new Error(`HTTP ${res.status}: ${errDetail}`);
-      }
-      const data = await res.json();
-      typing.remove();
-      addMsg("bot", data.reply, data.detected_role);
-    } catch (e) {
-      typing.remove();
-      addMsg("bot", `⚠️ Error: ${e.message}`);
-    } finally {
-      setBusy(false);
-      input.focus();
-    }
-  }
 
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    send(input.value);
-  };
-  greet();
+      typingEl.remove();
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Server error (${res.status})`);
+      }
+
+      const data = await res.json();
+      if (data.detected_role && ["candidate", "employer", "college_tpo"].includes(data.detected_role)) {
+        selectedRoleHint = data.detected_role;
+        rolePills.forEach((p) => {
+          p.classList.toggle("active", p.dataset.role === data.detected_role);
+        });
+      }
+      appendMessage(data.reply, "bot");
+    } catch (err) {
+      typingEl.remove();
+      appendMessage(`Error: ${err.message}`, "error");
+    } finally {
+      isSending = false;
+      inputEl.disabled = false;
+      sendBtn.disabled = false;
+      inputEl.focus();
+    }
+  });
 })();
