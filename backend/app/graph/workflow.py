@@ -12,6 +12,7 @@ from app.graph.nodes import (
     tool_executor_node,
 )
 
+
 def route_by_persona(state: AgentState) -> str:
     role = state.get("user_role", "visitor")
     if role == "candidate":
@@ -20,11 +21,13 @@ def route_by_persona(state: AgentState) -> str:
         return "b2b_agent"
     return "visitor_agent"
 
+
 def should_continue_tools(state: AgentState) -> str:
     last_message = state["messages"][-1]
     if getattr(last_message, "tool_calls", None) and state.get("loop_count", 0) < 4:
         return "tools"
     return END
+
 
 def build_workflow() -> StateGraph:
     graph = StateGraph(AgentState)
@@ -67,12 +70,15 @@ def build_workflow() -> StateGraph:
 
     return graph
 
+
 # Global pool and compiled graph initialized at FastAPI startup
 pg_pool: AsyncConnectionPool | None = None
 cjn_agent = None
+agent_graph = None
+
 
 async def init_agent_graph():
-    global pg_pool, cjn_agent
+    global pg_pool, cjn_agent, agent_graph
     pg_pool = AsyncConnectionPool(
         conninfo=settings.SYNC_DATABASE_URL,
         max_size=10,
@@ -83,7 +89,9 @@ async def init_agent_graph():
     checkpointer = AsyncPostgresSaver(pg_pool)
     await checkpointer.setup()
     cjn_agent = build_workflow().compile(checkpointer=checkpointer)
-    return cjn_agent
+    agent_graph = cjn_agent
+    return agent_graph
+
 
 async def close_agent_graph():
     if pg_pool is not None:

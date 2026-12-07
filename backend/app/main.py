@@ -115,7 +115,7 @@ async def chat_endpoint(payload: ChatRequest):
             "messages": [("user", payload.message)],
         }
         if payload.initial_role_hint in {"candidate", "employer", "college_tpo"}:
-            input_state["detected_role"] = payload.initial_role_hint
+            input_state["user_role"] = payload.initial_role_hint
 
         result = await workflow.agent_graph.ainvoke(input_state, config=config)
 
@@ -126,9 +126,11 @@ async def chat_endpoint(payload: ChatRequest):
             ai_reply = msg.content
             break
 
+    detected = result.get("user_role") or result.get("detected_role") or "visitor"
+
     return ChatResponse(
         thread_id=payload.thread_id,
-        detected_role=result.get("detected_role", "unknown"),
+        detected_role=detected,
         reply=ai_reply or "I'm sorry, I couldn't generate a response right now. Please try again.",
     )
 
