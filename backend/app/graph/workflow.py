@@ -81,8 +81,19 @@ async def init_agent_graph():
     global pg_pool, cjn_agent, agent_graph
     pg_pool = AsyncConnectionPool(
         conninfo=settings.SYNC_DATABASE_URL,
+        min_size=1,
         max_size=10,
-        kwargs={"autocommit": True, "prepare_threshold": 0},
+        max_idle=120,
+        max_lifetime=240,
+        check=AsyncConnectionPool.check_connection,
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 5,
+        },
         open=False,
     )
     await pg_pool.open()
