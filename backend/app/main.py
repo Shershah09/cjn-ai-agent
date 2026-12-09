@@ -123,8 +123,15 @@ async def chat_endpoint(payload: ChatRequest):
     ai_reply = ""
     for msg in reversed(messages):
         if getattr(msg, "type", None) == "ai" and msg.content:
-            ai_reply = msg.content
-            break
+            raw = msg.content
+            if isinstance(raw, list):
+                ai_reply = "\n".join(
+                    b.get("text", "") for b in raw if isinstance(b, dict) and b.get("type") == "text"
+                ).strip()
+            else:
+                ai_reply = str(raw).strip()
+            if ai_reply:
+                break
 
     detected = result.get("user_role") or result.get("detected_role") or "visitor"
 
