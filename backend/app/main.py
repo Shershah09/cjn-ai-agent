@@ -143,19 +143,22 @@ async def chat_endpoint(payload: ChatRequest):
 
 
 @app.get("/api/leads", dependencies=[Depends(verify_admin)])
-async def list_leads():
+async def list_leads(org_type: str | None = None):
     async with AsyncSessionLocal() as session:
         stmt = select(B2BLead).order_by(B2BLead.created_at.desc())
+        if org_type:
+            stmt = stmt.where(B2BLead.org_type == org_type)
         rows = (await session.execute(stmt)).scalars().all()
         return [
             {
                 "id": str(lead.id),
-                "lead_type": lead.lead_type,
-                "contact_name": lead.contact_name,
-                "organization_name": lead.organization_name,
-                "email": lead.email,
-                "phone": lead.phone,
-                "requirements_summary": lead.requirements_summary,
+                "org_type": lead.org_type,
+                "org_name": lead.org_name,
+                "contact_person": lead.contact_person,
+                "contact_phone": lead.contact_phone,
+                "contact_email": lead.contact_email,
+                "target_roles_or_streams": lead.target_roles_or_streams,
+                "estimated_headcount": lead.estimated_headcount,
                 "status": lead.status,
                 "created_at": lead.created_at.isoformat() if lead.created_at else None,
             }
@@ -163,7 +166,7 @@ async def list_leads():
         ]
 
 
-@app.patch("/api/leads/{lead_id}", dependencies=[Depends(verify_admin)])
+@app.patch("/api/leads/{lead_id}/status", dependencies=[Depends(verify_admin)])
 async def update_lead_status(lead_id: UUID, body: LeadStatusUpdate):
     async with AsyncSessionLocal() as session:
         lead = await session.get(B2BLead, lead_id)
